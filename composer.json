@@ -1,0 +1,7 @@
+{
+    "name": "prefeitura-barra-chapeu/registro-viagens",
+    "description": "Sistema de Controle de Viagens - Prefeitura Municipal de Barra do Chapéu",
+    "require": {
+        "dompdf/dompdf": "^2.0"
+    }
+}

@@ -1,0 +1,78 @@
+<div class="container-fluid p-4">
+    <div class="page-header d-flex justify-content-between align-items-center mb-4">
+        <h4><i class="fas fa-id-card me-2"></i>Motorista: <?= htmlspecialchars($motorista['nome']) ?></h4>
+        <div class="d-flex gap-2">
+            <?php if (Auth::isAdmin()): ?>
+                <a href="<?= BASE_URL ?>/motoristas/edit/<?= $motorista['id'] ?>" class="btn btn-info">
+                    <i class="fas fa-edit me-1"></i>Editar
+                </a>
+                <a href="<?= BASE_URL ?>/motoristas/delete/<?= $motorista['id'] ?>" class="btn btn-outline-danger"
+                   onclick="return confirm('Tem certeza que deseja excluir este motorista?')">
+                    <i class="fas fa-trash me-1"></i>Excluir
+                </a>
+            <?php endif; ?>
+            <a href="<?= BASE_URL ?>/motoristas" class="btn btn-outline-secondary">
+                <i class="fas fa-arrow-left me-1"></i>Voltar
+            </a>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-md-5">
+            <div class="form-container">
+                <h5 class="form-section-title"><i class="fas fa-info-circle me-2"></i>Dados do Motorista</h5>
+                <table class="table table-sm">
+                    <tr><th width="40%">Nome</th><td><strong><?= htmlspecialchars($motorista['nome']) ?></strong></td></tr>
+                    <tr><th>Telefone</th><td><?= htmlspecialchars($motorista['telefone'] ?? '-') ?></td></tr>
+                    <tr><th>Categoria CNH</th><td><?= htmlspecialchars($motorista['carteira_categoria'] ?? '-') ?></td></tr>
+                    <tr><th>Viaja</th><td>
+                        <?= $motorista['viaja'] ? '<span class="badge bg-success">Sim</span>' : '<span class="badge bg-secondary">Não</span>' ?>
+                    </td></tr>
+                    <tr><th>Status</th><td>
+                        <?php
+                        $statusCores = ['ativo' => 'success', 'desativado' => 'danger', 'ferias' => 'warning'];
+                        ?>
+                        <span class="badge bg-<?= $statusCores[$motorista['status']] ?? 'secondary' ?>">
+                            <?= STATUS_MOTORISTA[$motorista['status']] ?? $motorista['status'] ?>
+                        </span>
+                    </td></tr>
+                    <tr><th>Cadastrado em</th><td><?= date('d/m/Y H:i', strtotime($motorista['created_at'])) ?></td></tr>
+                </table>
+            </div>
+        </div>
+
+        <div class="col-md-7">
+            <div class="table-container">
+                <h5 class="form-section-title"><i class="fas fa-route me-2"></i>Histórico de Viagens</h5>
+                <?php if (!empty($viagens)): ?>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover">
+                            <thead>
+                                <tr>
+                                    <th>Protocolo</th>
+                                    <th>Data</th>
+                                    <th>Destino</th>
+                                    <th>Placa</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($viagens as $v): ?>
+                                    <tr>
+                                        <td><a href="<?= BASE_URL ?>/viagens/view/<?= $v['id'] ?>"><?= htmlspecialchars($v['protocolo']) ?></a></td>
+                                        <td><?= date('d/m/Y', strtotime($v['data_viagem'])) ?></td>
+                                        <td><?= htmlspecialchars(mb_strimwidth($v['destino'], 0, 30, '...')) ?></td>
+                                        <td><?= htmlspecialchars($v['placa'] ?? '-') ?></td>
+                                        <td><span class="badge badge-<?= $v['status'] ?>"><?= STATUS_VIAGEM[$v['status']]['label'] ?? $v['status'] ?></span></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                <?php else: ?>
+                    <p class="text-muted text-center py-3">Nenhuma viagem registrada para este motorista.</p>
+                <?php endif; ?>
+            </div>
+        </div>
+    </div>
+</div>

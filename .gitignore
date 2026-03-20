@@ -1,0 +1,21 @@
+# Dependências PHP (não versionar)
+/vendor/
+
+# Dependências JS (se houver)
+/node_modules/
+
+# Arquivos sensíveis
+.env
+.env.*
+
+# Logs / temporários
+*.log
+*.tmp
+
+# IDE
+.idea/
+.vscode/
+
+# Sistema
+.DS_Store
+
