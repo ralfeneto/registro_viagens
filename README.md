@@ -1,7 +1,5 @@
 # Sistema de Controle de Viagens
 
-**Prefeitura Municipal de Barra do Chapéu - Secretaria Municipal de Saúde**
-
 Sistema web para controle e registro de viagens de veículos da secretaria de saúde.
 
 ## Requisitos
