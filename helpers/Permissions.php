@@ -7,6 +7,7 @@
  * travamentos/erros do fluxo (ex.: voltar status para agendada, liberada, em_andamento).
  */
 class Permissions {
+    private const LOGINS_CADASTRO_EXCECAO = ['bruna', 'alisson'];
 
     /**
      * Define quais controllers/actions cada perfil pode acessar
@@ -37,7 +38,6 @@ class Permissions {
             'dashboard'  => ['index'],
             'veiculos'   => ['index', 'view', 'create', 'store', 'edit', 'update'],
             'motoristas' => ['index', 'view', 'create', 'store', 'edit', 'update'],
-            'servidores_publicos' => ['index', 'view', 'create', 'store', 'edit', 'update'],
             'viagens'    => ['index', 'create', 'store', 'edit', 'update', 'view'],
             'pdf'        => ['viagem', 'protocolo'],
             'enfermeiras'=> ['index', 'create', 'store', 'edit', 'update', 'view', 'delete'],
@@ -49,6 +49,7 @@ class Permissions {
             'motoristas' => ['index', 'view'],
             'servidores_publicos' => ['index', 'view', 'create', 'store', 'edit', 'update'],
             'viagens'    => ['index', 'edit', 'update', 'view'],
+            'enfermeiras'=> ['index', 'view'],
             'pdf'        => ['viagem', 'protocolo'],
             'api'        => '*',
         ],
@@ -58,6 +59,7 @@ class Permissions {
             'motoristas' => ['index', 'view'],
             'servidores_publicos' => ['index', 'view'],
             'viagens'    => ['index', 'view'],
+            'enfermeiras'=> ['index', 'view'],
             'pdf'        => ['viagem', 'protocolo'],
             'api'        => '*',
         ],
@@ -67,6 +69,7 @@ class Permissions {
             'motoristas' => ['index', 'view'],
             'servidores_publicos' => ['index', 'view'],
             'viagens'    => ['index', 'view'],
+            'enfermeiras'=> ['index', 'view'],
             'pdf'        => ['viagem', 'protocolo'],
             'api'        => '*',
         ],
@@ -82,6 +85,9 @@ class Permissions {
         $perms = self::$permissions[$perfil];
 
         if (!isset($perms[$controller])) {
+            if (self::canManageByLoginException($controller, $action)) {
+                return true;
+            }
             return false;
         }
 
@@ -89,11 +95,42 @@ class Permissions {
             return true;
         }
 
-        return in_array($action, $perms[$controller]);
+        if (in_array($action, $perms[$controller], true)) {
+            return true;
+        }
+
+        return self::canManageByLoginException($controller, $action);
     }
 
     public static function canDelete() {
         return Auth::isAdmin();
+    }
+
+    public static function canManageByLoginException($controller, $action = null) {
+        if (!self::isCadastroExceptionLogin()) {
+            return false;
+        }
+
+        $actionsPermitidas = [
+            'servidores_publicos' => ['create', 'store', 'edit', 'update'],
+            'enfermeiras' => ['create', 'store', 'edit', 'update'],
+        ];
+
+        if (!isset($actionsPermitidas[$controller])) {
+            return false;
+        }
+
+        if ($action === null) {
+            return true;
+        }
+
+        return in_array($action, $actionsPermitidas[$controller], true);
+    }
+
+    private static function isCadastroExceptionLogin() {
+        $user = Auth::user();
+        $login = strtolower(trim((string) ($user['login'] ?? '')));
+        return in_array($login, self::LOGINS_CADASTRO_EXCECAO, true);
     }
 
     /**
@@ -133,11 +170,12 @@ class Permissions {
             $items[] = ['icon' => 'fas fa-id-card', 'label' => 'Motoristas', 'url' => 'motoristas'];
         }
 
-        if (in_array($perfil, ['admin', 'sec_agendamento', 'sec_ambulancia', 'sec_diaria', 'gabinete', 'sec_monitoramento'])) {
+        // Secretaria de ambulância não usa o cadastro de servidores públicos no fluxo operacional.
+        if (in_array($perfil, ['admin', 'sec_agendamento', 'sec_diaria', 'gabinete', 'sec_monitoramento'])) {
             $items[] = ['icon' => 'fas fa-id-badge', 'label' => 'Servidores Públicos', 'url' => 'servidores_publicos'];
         }
 
-        if (in_array($perfil, ['admin', 'sec_ambulancia'], true)) {
+        if (in_array($perfil, ['admin', 'sec_ambulancia', 'sec_diaria', 'gabinete', 'sec_monitoramento'])) {
             $items[] = ['icon' => 'fas fa-user-nurse', 'label' => 'Enfermeiras', 'url' => 'enfermeiras'];
         }
 

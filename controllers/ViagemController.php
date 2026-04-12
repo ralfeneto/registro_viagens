@@ -50,10 +50,6 @@ class ViagemController extends Controller {
         $viagensConcluidasCintia = [];
         if ($perfil === 'sec_diaria') {
             foreach ($viagens as $v) {
-                // Cintia só deve lidar com a cartada final (e não com etapas operacionais).
-                if (in_array($v['status'], ['agendada', 'liberada', 'em_andamento'], true)) {
-                    continue;
-                }
                 if ($this->viagemPendenteFechamentoCintia($v)) {
                     $viagensPendentesCintia[] = $v;
                 } else {
@@ -74,6 +70,12 @@ class ViagemController extends Controller {
      * Para sec_diaria: viagem ainda precisa de ação (fechamento, status, KM, diária).
      */
     private function viagemPendenteFechamentoCintia($v) {
+        // Para a listagem da Cintia, consideramos também as etapas operacionais como "aguardando fechamento".
+        // (A seleção de status intermediário continua bloqueada no formulário de edição.)
+        if (in_array($v['status'], ['agendada', 'liberada', 'em_andamento'], true)) {
+            return true;
+        }
+
         if ($v['status'] === 'finalizada') {
             $semKmRetorno = empty($v['km_retorno']);
             $semDiaria = ((float) ($v['valor_total_diaria'] ?? 0)) <= 0;
@@ -247,13 +249,18 @@ class ViagemController extends Controller {
         }
 
         // Validação de quem participa da viagem:
-        // Regras:
-        // - Motorista é obrigatório (já foi checado via campos obrigatórios).
-        // - Viagem precisa ter pelo menos 1 paciente (principal) OU 1 servidor público.
+        // - Demais perfis: pelo menos 1 paciente OU 1 servidor público.
+        // - sec_ambulancia: apenas pacientes (servidor público não entra na regra de negócio).
         $pacientesPost = $_POST['pacientes'] ?? [];
         $servidoresPost = $_POST['servidores'] ?? [];
         $principalIndex = (int) ($_POST['paciente_principal'] ?? 0);
         $servidorPrincipalIndex = isset($_POST['servidor_principal']) ? (int) $_POST['servidor_principal'] : null;
+
+        // Secretaria de ambulância: não usa servidor público na viagem (foco em enfermeiras + pacientes).
+        if ($perfil === 'sec_ambulancia') {
+            $servidoresPost = [];
+            $servidorPrincipalIndex = null;
+        }
 
         $temPacientes = false;
         foreach ($pacientesPost as $p) {
@@ -271,7 +278,13 @@ class ViagemController extends Controller {
             }
         }
 
-        if (!$temPacientes && !$temServidores) {
+        if ($perfil === 'sec_ambulancia') {
+            if (!$temPacientes) {
+                Flash::setOldInput($_POST);
+                $this->setFlash('danger', 'A viagem precisa ter pelo menos 1 paciente.');
+                $this->redirect('viagens/create');
+            }
+        } elseif (!$temPacientes && !$temServidores) {
             Flash::setOldInput($_POST);
             $this->setFlash('danger', 'A viagem precisa ter pelo menos 1 paciente (principal) OU 1 servidor público.');
             $this->redirect('viagens/create');
@@ -626,11 +639,17 @@ class ViagemController extends Controller {
                 $this->redirect('viagens/edit/' . $id);
             }
 
-            // Validação de quem participa da viagem: precisa ter pelo menos 1 paciente OU 1 servidor público.
+            // Quem participa: demais perfis = paciente OU servidor; ambulância = só pacientes (servidor público ignorado na regra).
             $pacientesPost = $_POST['pacientes'] ?? [];
             $servidoresPost = $_POST['servidores'] ?? [];
             $principalIndex = (int) ($_POST['paciente_principal'] ?? 0);
             $servidorPrincipalIndex = isset($_POST['servidor_principal']) ? (int) $_POST['servidor_principal'] : null;
+
+            // Secretaria de ambulância não edita servidores na viagem; não validar POST nem apagar vínculos no save.
+            if ($perfil === 'sec_ambulancia') {
+                $servidoresPost = [];
+                $servidorPrincipalIndex = null;
+            }
 
             $temPacientes = false;
             foreach ($pacientesPost as $p) {
@@ -648,7 +667,13 @@ class ViagemController extends Controller {
                 }
             }
 
-            if (!$temPacientes && !$temServidores) {
+            if ($perfil === 'sec_ambulancia') {
+                if (!$temPacientes) {
+                    Flash::setOldInput($_POST);
+                    $this->setFlash('danger', 'A viagem precisa ter pelo menos 1 paciente.');
+                    $this->redirect('viagens/edit/' . $id);
+                }
+            } elseif (!$temPacientes && !$temServidores) {
                 Flash::setOldInput($_POST);
                 $this->setFlash('danger', 'A viagem precisa ter pelo menos 1 paciente (principal) OU 1 servidor público.');
                 $this->redirect('viagens/edit/' . $id);
@@ -783,18 +808,20 @@ class ViagemController extends Controller {
                 }
             }
 
-            // Salva vínculos (sempre) para evitar resíduo quando o usuário remove pacientes/servidores.
-            $viagemServidorModel = new ViagemServidor();
-            try {
-                $viagemServidorModel->saveServidores($id, $servidoresPost, $servidorPrincipalIndex);
-            } catch (\PDOException $e) {
-                Flash::setOldInput($_POST);
-                if ((int) $e->getCode() === 23000 && $this->isMensagemDuplicataServidorViagem($e->getMessage())) {
-                    $this->setFlash('danger', 'Não é possível registrar o mesmo servidor público duas vezes nesta viagem. Verifique as linhas de servidores e remova a duplicata.');
-                } else {
-                    $this->setFlash('danger', 'Não foi possível salvar os servidores da viagem. Verifique os dados e tente novamente.');
+            // Salva vínculos de servidores (admin/agendamento). Ambulância não altera viagem_servidores aqui (saveServidores apagaria tudo).
+            if ($perfil !== 'sec_ambulancia') {
+                $viagemServidorModel = new ViagemServidor();
+                try {
+                    $viagemServidorModel->saveServidores($id, $servidoresPost, $servidorPrincipalIndex);
+                } catch (\PDOException $e) {
+                    Flash::setOldInput($_POST);
+                    if ((int) $e->getCode() === 23000 && $this->isMensagemDuplicataServidorViagem($e->getMessage())) {
+                        $this->setFlash('danger', 'Não é possível registrar o mesmo servidor público duas vezes nesta viagem. Verifique as linhas de servidores e remova a duplicata.');
+                    } else {
+                        $this->setFlash('danger', 'Não foi possível salvar os servidores da viagem. Verifique os dados e tente novamente.');
+                    }
+                    $this->redirect('viagens/edit/' . $id);
                 }
-                $this->redirect('viagens/edit/' . $id);
             }
             $this->pacienteModel->savePacientes($id, $pacientesPost, $principalIndex);
 

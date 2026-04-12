@@ -28,9 +28,11 @@
                 <?php foreach ($servidoresViagem as $vs): ?>
                     <?php $vsId = (int) ($vs['viagem_servidor_id'] ?? 0); ?>
                     <?php if ($vsId > 0): ?>
+                        <?php $nomeServidorCompleto = (string) ($vs['servidor_nome'] ?? ''); ?>
+                        <?php $nomeServidorRotulo = StringHelper::primeirasPalavras($nomeServidorCompleto, 2); ?>
                         <a href="<?= BASE_URL ?>/pdf/protocolo/<?= rawurlencode($viagem['protocolo']) ?>?papel=servidor&viagem_servidor_id=<?= $vsId ?>"
-                           class="btn btn-outline-success" target="_blank" title="PDF do servidor público <?= htmlspecialchars($vs['servidor_nome'] ?? '') ?>">
-                            <i class="fas fa-file-pdf me-1"></i>PDF Servidor <?= htmlspecialchars($vs['servidor_nome'] ?? '') ?>
+                           class="btn btn-outline-success" target="_blank" title="PDF do servidor público <?= htmlspecialchars($nomeServidorCompleto) ?>">
+                            <i class="fas fa-file-pdf me-1"></i>PDF Servidor <?= htmlspecialchars($nomeServidorRotulo) ?>
                         </a>
                     <?php endif; ?>
                 <?php endforeach; ?>

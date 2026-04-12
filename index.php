@@ -14,6 +14,7 @@ require_once __DIR__ . '/helpers/Permissions.php';
 require_once __DIR__ . '/helpers/Flash.php';
 require_once __DIR__ . '/helpers/Validator.php';
 require_once __DIR__ . '/helpers/Mailer.php';
+require_once __DIR__ . '/helpers/StringHelper.php';
 require_once __DIR__ . '/core/Controller.php';
 require_once __DIR__ . '/core/Model.php';
 

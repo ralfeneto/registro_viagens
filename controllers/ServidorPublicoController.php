@@ -12,8 +12,8 @@ class ServidorPublicoController extends Controller {
     private function canManageServidoresPublicos() {
         return Auth::isAdmin()
             || Auth::perfil() === 'sec_agendamento'
-            || Auth::perfil() === 'sec_ambulancia'
-            || Auth::perfil() === 'sec_diaria';
+            || Auth::perfil() === 'sec_diaria'
+            || Permissions::canManageByLoginException('servidores_publicos');
     }
 
     public function index() {

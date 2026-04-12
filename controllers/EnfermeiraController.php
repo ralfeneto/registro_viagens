@@ -14,11 +14,13 @@ class EnfermeiraController extends Controller {
     }
 
     private function canManageEnfermeiras() {
-        return Auth::isAdmin() || Auth::perfil() === 'sec_ambulancia';
+        return Auth::isAdmin()
+            || Auth::perfil() === 'sec_ambulancia'
+            || Permissions::canManageByLoginException('enfermeiras');
     }
 
     public function index() {
-        if (!in_array(Auth::perfil(), ['admin', 'sec_ambulancia'], true)) {
+        if (!Permissions::canAccess('enfermeiras', 'index')) {
             $this->setFlash('danger', 'Sem permissão para acessar enfermeiras.');
             $this->redirect('dashboard');
         }
@@ -166,7 +168,7 @@ class EnfermeiraController extends Controller {
     }
 
     public function view($id) {
-        if (!in_array(Auth::perfil(), ['admin', 'sec_ambulancia'], true)) {
+        if (!Permissions::canAccess('enfermeiras', 'view')) {
             $this->setFlash('danger', 'Sem permissão para acessar enfermeiras.');
             $this->redirect('dashboard');
         }

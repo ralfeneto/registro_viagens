@@ -27,9 +27,9 @@
     <?php
     // Facilita acesso aos valores antigos (old input) se existirem
     $oldStatus             = Flash::old('status', $viagem['status'] ?? '');
-    // Unificação de interface: `liberada` vira `agendada` para perfis não-admin,
-    // já que o dropdown só mostra o estágio Agendada/Liberada.
-    if (!Auth::isAdmin() && $oldStatus === 'liberada') {
+    // Unificação de interface: `liberada` vira `agendada` (no dropdown a opção `liberada`
+    // não deve existir, então garantimos que o valor selecionado “converta”).
+    if ($oldStatus === 'liberada') {
         $oldStatus = 'agendada';
     }
     $oldHorarioRetornoReal = Flash::old('horario_retorno_real', $viagem['horario_retorno_real'] ?? '');
@@ -129,8 +129,8 @@
                             if ($canEditDiaria && !$canEditAll && in_array($key, ['agendada', 'liberada', 'em_andamento'], true)) {
                                 continue;
                             }
-                            // Unificação (usuário leigo): esconder `liberada` do dropdown para não-admin.
-                            if (!Auth::isAdmin() && $key === 'liberada') {
+                            // Unificação (usuário leigo): esconder `liberada` do dropdown.
+                            if ($key === 'liberada') {
                                 continue;
                             }
                             $selected = ($oldStatus === $key) ? 'selected' : '';
@@ -374,6 +374,7 @@
                 <?php endif; ?>
             </div>
 
+            <?php if (Auth::perfil() !== 'sec_ambulancia'): ?>
             <div class="form-container mt-4">
                 <div class="d-flex justify-content-between align-items-center mb-2">
                     <h5 class="form-section-title mb-0"><i class="fas fa-id-badge me-2"></i>Servidores Públicos</h5>
@@ -457,6 +458,7 @@
                     <?php endforeach; ?>
                 </select>
             </div>
+            <?php endif; ?>
         </div>
         <?php endif; ?>
 
@@ -492,13 +494,15 @@
                 </a>
             <?php endif; ?>
 
-            <?php if (!empty($viagemServidores)): ?>
+            <?php if (Auth::perfil() !== 'sec_ambulancia' && !empty($viagemServidores)): ?>
                 <?php foreach ($viagemServidores as $vs): ?>
                     <?php $vsId = (int) ($vs['viagem_servidor_id'] ?? 0); ?>
                     <?php if ($vsId > 0): ?>
+                        <?php $nomeServidorCompleto = (string) ($vs['servidor_nome'] ?? ''); ?>
+                        <?php $nomeServidorRotulo = StringHelper::primeirasPalavras($nomeServidorCompleto, 2); ?>
                         <a href="<?= BASE_URL ?>/pdf/protocolo/<?= rawurlencode($viagem['protocolo']) ?>?papel=servidor&viagem_servidor_id=<?= $vsId ?>"
-                           class="btn btn-outline-success btn-lg" target="_blank" title="PDF do servidor público <?= htmlspecialchars($vs['servidor_nome'] ?? '') ?>">
-                            <i class="fas fa-file-pdf me-2"></i>PDF Servidor <?= htmlspecialchars($vs['servidor_nome'] ?? '') ?>
+                           class="btn btn-outline-success btn-lg" target="_blank" title="PDF do servidor público <?= htmlspecialchars($nomeServidorCompleto) ?>">
+                            <i class="fas fa-file-pdf me-2"></i>PDF Servidor <?= htmlspecialchars($nomeServidorRotulo) ?>
                         </a>
                     <?php endif; ?>
                 <?php endforeach; ?>

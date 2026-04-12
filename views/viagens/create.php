@@ -182,9 +182,11 @@
                     <button type="button" class="btn btn-success" id="btnAddPaciente">
                         <i class="fas fa-plus me-1"></i>Adicionar Paciente
                     </button>
+                    <?php if (Auth::perfil() !== 'sec_ambulancia'): ?>
                     <button type="button" class="btn btn-warning" id="btnAddServidorPublico">
                         <i class="fas fa-plus me-1"></i>Adicionar Servidor Público
                     </button>
+                    <?php endif; ?>
                 </div>
             </div>
             <p class="text-muted small mb-3">
@@ -251,6 +253,7 @@
                 <?php endforeach; ?>
             </div>
 
+            <?php if (Auth::perfil() !== 'sec_ambulancia'): ?>
             <div class="form-container mt-4">
                 <div class="d-flex justify-content-between align-items-center mb-2">
                     <h5 class="form-section-title mb-0"><i class="fas fa-id-badge me-2"></i>Servidores Públicos</h5>
@@ -330,6 +333,7 @@
                     <?php endforeach; ?>
                 </select>
             </div>
+            <?php endif; ?>
         </div>
 
         <!-- SEÇÃO 3: Recados -->

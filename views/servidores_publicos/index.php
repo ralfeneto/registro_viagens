@@ -1,7 +1,7 @@
 <div class="container-fluid p-4">
     <div class="d-flex justify-content-between align-items-center mb-4">
         <h2><i class="fas fa-id-badge me-2"></i>Servidores Públicos</h2>
-        <?php if (Auth::isAdmin() || Auth::perfil() === 'sec_ambulancia' || Auth::perfil() === 'sec_agendamento'): ?>
+        <?php if (Auth::isAdmin() || Auth::perfil() === 'sec_agendamento' || Auth::perfil() === 'sec_diaria' || Permissions::canManageByLoginException('servidores_publicos', 'create')): ?>
             <a href="<?= BASE_URL ?>/servidores_publicos/create" class="btn btn-primary">
                 <i class="fas fa-plus me-1"></i>Novo Servidor
             </a>
@@ -55,7 +55,7 @@
                                            onclick="return confirm('Tem certeza que deseja excluir este servidor público?')">
                                             <i class="fas fa-trash"></i>
                                         </a>
-                                    <?php elseif (Auth::perfil() === 'sec_agendamento' || Auth::perfil() === 'sec_ambulancia'): ?>
+                                    <?php elseif (Auth::perfil() === 'sec_agendamento' || Auth::perfil() === 'sec_diaria' || Permissions::canManageByLoginException('servidores_publicos', 'edit')): ?>
                                         <a href="<?= BASE_URL ?>/servidores_publicos/edit/<?= $s['id'] ?>" class="btn btn-sm btn-outline-warning" title="Editar">
                                             <i class="fas fa-edit"></i>
                                         </a>

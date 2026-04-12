@@ -97,6 +97,13 @@ class PdfController extends Controller {
             }
             $enfermeiraRow = $listaEnf[0];
         }
+        if ($papel === 'motorista' && ($viagem['veiculo_tipo'] ?? '') === 'ambulancia') {
+            $enfModel = new Enfermeira();
+            $listaEnf = $enfModel->findByViagem($viagemId);
+            if (!empty($listaEnf)) {
+                $enfermeiraRow = $listaEnf[0];
+            }
+        }
 
         if ($papel === 'servidor') {
             $viagemServidorId = isset($_GET['viagem_servidor_id']) ? (int) $_GET['viagem_servidor_id'] : 0;
@@ -225,12 +232,13 @@ class PdfController extends Controller {
             // No PDF do servidor, dados detalhados do servidor ficam na tabela inferior
             // para evitar repetição e manter o layout alinhado com pacientes/servidores.
         } elseif ($papel === 'enfermeira' && $enfermeiraRow) {
-            $tpKey = $enfermeiraRow['tipo_profissional'] ?? ($enfermeiraRow['categoria'] ?? 'enfermeira');
-            $catLabel = TIPO_PROFISSIONAL_ENFERMEIRA[$tpKey] ?? CATEGORIA_ENFERMEIRA[$tpKey] ?? $tpKey;
-            $dadosViagemExtra .= '<tr><th>Servidor</th><td>' . htmlspecialchars($enfermeiraRow['nome'] ?? '') . '</td></tr>';
-            $dadosViagemExtra .= '<tr><th>Categoria</th><td>' . htmlspecialchars($catLabel) . '</td></tr>';
+            $dadosViagemExtra .= '<tr><th>Motorista</th><td>' . htmlspecialchars($viagem['motorista_nome'] ?? '') . '</td></tr>';
+            $dadosViagemExtra .= '<tr><th>Enfermeira</th><td>' . htmlspecialchars($enfermeiraRow['nome'] ?? '') . '</td></tr>';
         } else {
             $dadosViagemExtra .= '<tr><th>Motorista</th><td>' . htmlspecialchars($viagem['motorista_nome'] ?? '') . '</td></tr>';
+            if ($papel === 'motorista' && $enfermeiraRow) {
+                $dadosViagemExtra .= '<tr><th>Enfermeira</th><td>' . htmlspecialchars($enfermeiraRow['nome'] ?? '') . '</td></tr>';
+            }
         }
 
         $servidorNome = trim((string) ($servidorRow['servidor_nome'] ?? ''));

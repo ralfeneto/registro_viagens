@@ -24,7 +24,7 @@
                 <select name="status" class="form-select">
                     <option value="">Todos</option>
                     <?php foreach (STATUS_VIAGEM as $key => $s): ?>
-                        <?php if (!Auth::isAdmin() && $key === 'liberada') continue; ?>
+                        <?php if ($key === 'liberada') continue; ?>
                         <option value="<?= $key ?>" <?= ($filters['status'] ?? '') === $key ? 'selected' : '' ?>>
                             <?= $s['label'] ?>
                         </option>

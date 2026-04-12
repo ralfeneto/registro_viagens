@@ -1,7 +1,7 @@
 <div class="container-fluid p-4">
     <div class="d-flex justify-content-between align-items-center mb-4">
         <h2><i class="fas fa-user-nurse me-2"></i>Enfermeiras</h2>
-        <?php if (Auth::isAdmin() || Auth::perfil() === 'sec_ambulancia'): ?>
+        <?php if (Auth::isAdmin() || Auth::perfil() === 'sec_ambulancia' || Permissions::canManageByLoginException('enfermeiras', 'create')): ?>
             <a href="<?= BASE_URL ?>/enfermeiras/create" class="btn btn-primary">
                 <i class="fas fa-plus me-1"></i>Nova Enfermeira
             </a>
@@ -54,7 +54,7 @@
                                     <i class="fas fa-eye"></i>
                                 </a>
 
-                                <?php if (Auth::isAdmin() || Auth::perfil() === 'sec_ambulancia'): ?>
+                                <?php if (Auth::isAdmin() || Auth::perfil() === 'sec_ambulancia' || Permissions::canManageByLoginException('enfermeiras', 'edit')): ?>
                                     <a href="<?= BASE_URL ?>/enfermeiras/edit/<?= (int) $e['id'] ?>" class="btn btn-sm btn-outline-warning" title="Editar">
                                         <i class="fas fa-edit"></i>
                                     </a>
