@@ -35,7 +35,7 @@
         <?php $flash = isset($flash) ? $flash : (isset($_SESSION['flash']) ? $_SESSION['flash'] : null); ?>
         <?php if ($flash): ?>
             <?php unset($_SESSION['flash']); ?>
-            <div class="alert alert-<?= $flash['type'] ?> alert-dismissible fade show m-3" role="alert">
+            <div id="layoutFlashAlert" class="alert alert-<?= $flash['type'] ?> alert-dismissible fade show m-3" role="alert">
                 <?= htmlspecialchars($flash['message']) ?>
                 <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
             </div>

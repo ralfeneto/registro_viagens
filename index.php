@@ -94,6 +94,7 @@ $controllerMap = [
     'servidores_publicos' => 'ServidorPublicoController',
     'viagens'    => 'ViagemController',
     'enfermeiras'=> 'EnfermeiraController',
+    'anexos'     => 'AnexoController',
     'logs'       => 'LogController',
     'pdf'        => 'PdfController',
     'api'        => 'ApiController',

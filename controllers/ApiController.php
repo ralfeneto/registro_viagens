@@ -11,6 +11,10 @@ class ApiController extends Controller {
     const TIPO_HOJE = 'hoje';
     const TIPO_NOVO_MOTORISTA = 'novo_motorista';
     const TIPO_NOVO_VEICULO = 'novo_veiculo';
+    /** Secretaria de diárias: visão ampliada de viagens (andamento em outras datas, próximas, finalizadas). */
+    const TIPO_DIARIA_ANDAMENTO = 'diaria_andamento';
+    const TIPO_DIARIA_PROXIMA = 'diaria_proxima';
+    const TIPO_DIARIA_FINALIZADA = 'diaria_finalizada';
 
     /**
      * Verifica conflito de motorista e veículo (chamado via AJAX)
@@ -62,7 +66,7 @@ class ApiController extends Controller {
         $perfil = Auth::perfil();
         $hoje = date('Y-m-d');
 
-        $lidos = $this->alertasLidosSet($db, $userId, $hoje);
+        $lidos = $this->alertasLidosSet($db, $userId);
 
         $placeholders = implode(',', array_fill(0, count($tipos), '?'));
         $paramsTipos = $tipos;
@@ -143,9 +147,87 @@ class ApiController extends Controller {
         $stmt = $db->prepare($sql);
         $stmt->execute($paramsTipos);
         foreach ($stmt->fetchAll() as $v) {
-            if (in_array($v['viagem_id'], $jaViagemIds)) continue;
+            if (in_array((int) $v['viagem_id'], array_map('intval', $jaViagemIds), true)) continue;
             $h = $v['horario_saida_previsto'] ? substr($v['horario_saida_previsto'], 0, 5) : '--:--';
             $addViagem($v, self::TIPO_HOJE, 'HOJE: ' . $v['protocolo'] . ' saída ' . $h . ' – ' . ($v['destino'] ?? ''));
+        }
+
+        // 4b) SEC_DIARIA: em andamento em outras datas, próximas e finalizadas recentes (tudo que o perfil acompanha)
+        if ($perfil === 'sec_diaria') {
+            $fmtD = static function ($d) {
+                if (empty($d)) {
+                    return '';
+                }
+                $t = strtotime((string) $d);
+                return $t ? date('d/m/Y', $t) : '';
+            };
+
+            $idsJa = array_values(array_unique(array_map('intval', $jaViagemIds)));
+            $notIn = '';
+            if (!empty($idsJa)) {
+                $notIn = ' AND v.id NOT IN (' . implode(',', $idsJa) . ')';
+            }
+
+            $sql = "SELECT v.id as viagem_id, v.data_viagem, v.protocolo, v.destino, m.nome as motorista_nome, ve.placa
+                    FROM viagens v
+                    LEFT JOIN motoristas m ON v.motorista_id = m.id
+                    LEFT JOIN veiculos ve ON v.veiculo_id = ve.id
+                    WHERE v.status = 'em_andamento' AND ve.tipo IN ({$placeholders}) {$notIn}
+                    ORDER BY v.data_viagem DESC, v.protocolo ASC";
+            $stmt = $db->prepare($sql);
+            $stmt->execute($paramsTipos);
+            foreach ($stmt->fetchAll() as $v) {
+                $dTxt = $fmtD($v['data_viagem'] ?? '');
+                $addViagem(
+                    $v,
+                    self::TIPO_DIARIA_ANDAMENTO,
+                    'Em andamento: ' . $v['protocolo'] . ($dTxt !== '' ? ' (dia ' . $dTxt . ')' : '') .
+                    ' — ' . ($v['placa'] ?? '') .
+                    (empty($v['motorista_nome']) ? '' : ' — ' . $v['motorista_nome']) .
+                    (empty($v['destino']) ? '' : ' → ' . $v['destino'])
+                );
+            }
+
+            $sql = "SELECT v.id as viagem_id, v.data_viagem, v.protocolo, v.destino, v.horario_saida_previsto
+                    FROM viagens v
+                    LEFT JOIN veiculos ve ON v.veiculo_id = ve.id
+                    WHERE v.status IN ('agendada', 'liberada')
+                    AND v.data_viagem > CURDATE()
+                    AND v.data_viagem <= DATE_ADD(CURDATE(), INTERVAL 14 DAY)
+                    AND ve.tipo IN ({$placeholders})
+                    ORDER BY v.data_viagem ASC, v.horario_saida_previsto ASC
+                    LIMIT 35";
+            $stmt = $db->prepare($sql);
+            $stmt->execute($paramsTipos);
+            foreach ($stmt->fetchAll() as $v) {
+                $dTxt = $fmtD($v['data_viagem'] ?? '');
+                $h = $v['horario_saida_previsto'] ? substr($v['horario_saida_previsto'], 0, 5) : '--:--';
+                $addViagem(
+                    $v,
+                    self::TIPO_DIARIA_PROXIMA,
+                    'Próxima viagem: ' . $v['protocolo'] . ' em ' . $dTxt . ' saída ' . $h . ' – ' . ($v['destino'] ?? '')
+                );
+            }
+
+            $sql = "SELECT v.id as viagem_id, v.data_viagem, v.protocolo, v.destino
+                    FROM viagens v
+                    LEFT JOIN veiculos ve ON v.veiculo_id = ve.id
+                    WHERE v.status = 'finalizada'
+                    AND v.data_viagem >= DATE_SUB(CURDATE(), INTERVAL 14 DAY)
+                    AND v.data_viagem <= CURDATE()
+                    AND ve.tipo IN ({$placeholders})
+                    ORDER BY v.data_viagem DESC, v.protocolo DESC
+                    LIMIT 30";
+            $stmt = $db->prepare($sql);
+            $stmt->execute($paramsTipos);
+            foreach ($stmt->fetchAll() as $v) {
+                $dTxt = $fmtD($v['data_viagem'] ?? '');
+                $addViagem(
+                    $v,
+                    self::TIPO_DIARIA_FINALIZADA,
+                    'Finalizada: ' . $v['protocolo'] . ' em ' . $dTxt . (empty($v['destino']) ? '' : ' – ' . $v['destino'])
+                );
+            }
         }
 
         // 5) Só ADMIN: novos motoristas e veículos cadastrados hoje
@@ -184,13 +266,17 @@ class ApiController extends Controller {
     }
 
     /**
-     * Retorna set de chaves "tipo|referencia_id|data_ref" já lidas pelo usuário na data.
+     * Retorna set de chaves "tipo|referencia_id|data_ref" já lidas (janela ampla para data_ref da viagem).
      */
-    private function alertasLidosSet($db, $userId, $dataRef) {
+    private function alertasLidosSet($db, $userId) {
         $set = [];
         try {
-            $stmt = $db->prepare("SELECT tipo_alerta, referencia_id, data_ref FROM alertas_lidos WHERE usuario_id = ? AND data_ref = ?");
-            $stmt->execute([$userId, $dataRef]);
+            $stmt = $db->prepare(
+                "SELECT tipo_alerta, referencia_id, data_ref FROM alertas_lidos
+                 WHERE usuario_id = ?
+                 AND data_ref BETWEEN DATE_SUB(CURDATE(), INTERVAL 400 DAY) AND DATE_ADD(CURDATE(), INTERVAL 400 DAY)"
+            );
+            $stmt->execute([$userId]);
             while ($row = $stmt->fetch()) {
                 $set[$row['tipo_alerta'] . '|' . $row['referencia_id'] . '|' . $row['data_ref']] = true;
             }
@@ -208,7 +294,11 @@ class ApiController extends Controller {
         $referenciaId = (int) ($_POST['referencia_id'] ?? $_GET['referencia_id'] ?? 0);
         $dataRef = trim($_POST['data_ref'] ?? $_GET['data_ref'] ?? date('Y-m-d'));
 
-        $tiposValidos = [self::TIPO_EM_ANDAMENTO, self::TIPO_ATRASO, self::TIPO_SAINDO_EM_BREVE, self::TIPO_HOJE, self::TIPO_NOVO_MOTORISTA, self::TIPO_NOVO_VEICULO];
+        $tiposValidos = [
+            self::TIPO_EM_ANDAMENTO, self::TIPO_ATRASO, self::TIPO_SAINDO_EM_BREVE, self::TIPO_HOJE,
+            self::TIPO_NOVO_MOTORISTA, self::TIPO_NOVO_VEICULO,
+            self::TIPO_DIARIA_ANDAMENTO, self::TIPO_DIARIA_PROXIMA, self::TIPO_DIARIA_FINALIZADA,
+        ];
         if (!in_array($tipo, $tiposValidos) || $referenciaId <= 0) {
             $this->jsonResponse(['success' => false]);
         }
@@ -246,5 +336,94 @@ class ApiController extends Controller {
             'modelo'   => $veiculo ? $veiculo['modelo'] : '',
             'placa'    => $veiculo ? $veiculo['placa'] : '',
         ]);
+    }
+
+    /**
+     * Sugere UF (estado) a partir do nome da cidade (OpenStreetMap Nominatim, Brasil).
+     * GET /api/cidadeUf?q=São Paulo
+     */
+    public function cidadeUf() {
+        $q = trim((string) ($_GET['q'] ?? ''));
+        if (mb_strlen($q) < 2) {
+            $this->jsonResponse(['ok' => false, 'message' => 'Informe a cidade'], 400);
+        }
+
+        $url = 'https://nominatim.openstreetmap.org/search?' . http_build_query([
+            'q'                => $q . ', Brasil',
+            'format'           => 'json',
+            'limit'            => 3,
+            'addressdetails'   => 1,
+            'countrycodes'     => 'br',
+            'accept-language'  => 'pt-BR',
+        ]);
+
+        $headers = "User-Agent: RegistroViagens/1.0 (secretaria saude; contato prefeitura)\r\nAccept: application/json\r\n";
+        $ctx = stream_context_create([
+            'http' => [
+                'header'  => $headers,
+                'timeout' => 10,
+            ],
+        ]);
+
+        $raw = @file_get_contents($url, false, $ctx);
+        if ($raw === false) {
+            $this->jsonResponse(['ok' => false, 'message' => 'Não foi possível consultar o serviço de localização.']);
+        }
+
+        $rows = json_decode($raw, true);
+        if (!is_array($rows) || empty($rows)) {
+            $this->jsonResponse(['ok' => false, 'message' => 'Cidade não encontrada. Ajuste o nome e tente de novo.']);
+        }
+
+        $uf = null;
+        foreach ($rows as $row) {
+            $addr = $row['address'] ?? [];
+            if (!empty($addr['ISO3166-2-lvl4']) && preg_match('/^BR-([A-Z]{2})$/i', (string) $addr['ISO3166-2-lvl4'], $m)) {
+                $uf = strtoupper($m[1]);
+                break;
+            }
+            if (!empty($addr['state'])) {
+                $uf = self::nomeEstadoParaUf((string) $addr['state']);
+                if ($uf) {
+                    break;
+                }
+            }
+        }
+
+        if (!$uf) {
+            $this->jsonResponse(['ok' => false, 'message' => 'UF não identificada para esta cidade.']);
+        }
+
+        $this->jsonResponse([
+            'ok' => true,
+            'uf' => $uf,
+            'label' => $rows[0]['display_name'] ?? $q,
+        ]);
+    }
+
+    private static function nomeEstadoParaUf($nome) {
+        $nome = trim($nome);
+        $map = [
+            'Acre' => 'AC', 'Alagoas' => 'AL', 'Amapá' => 'AP', 'Amazonas' => 'AM',
+            'Bahia' => 'BA', 'Ceará' => 'CE', 'Distrito Federal' => 'DF', 'Espírito Santo' => 'ES',
+            'Goiás' => 'GO', 'Maranhão' => 'MA', 'Mato Grosso' => 'MT', 'Mato Grosso do Sul' => 'MS',
+            'Minas Gerais' => 'MG', 'Pará' => 'PA', 'Paraíba' => 'PB', 'Paraná' => 'PR',
+            'Pernambuco' => 'PE', 'Piauí' => 'PI', 'Rio de Janeiro' => 'RJ', 'Rio Grande do Norte' => 'RN',
+            'Rio Grande do Sul' => 'RS', 'Rondônia' => 'RO', 'Roraima' => 'RR', 'Santa Catarina' => 'SC',
+            'São Paulo' => 'SP', 'Sergipe' => 'SE', 'Tocantins' => 'TO',
+        ];
+        if (isset($map[$nome])) {
+            return $map[$nome];
+        }
+        $sem = @iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $nome);
+        if ($sem !== false) {
+            foreach ($map as $k => $v) {
+                $ks = @iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $k);
+                if ($ks !== false && strcasecmp(trim($ks), trim($sem)) === 0) {
+                    return $v;
+                }
+            }
+        }
+        return null;
     }
 }

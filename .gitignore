@@ -7,6 +7,7 @@
 # Arquivos sensíveis
 .env
 .env.*
+!.env.example
 
 # Logs / temporários
 *.log
@@ -18,4 +19,10 @@
 
 # Sistema
 .DS_Store
+
+# Playwright
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
 

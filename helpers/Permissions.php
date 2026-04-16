@@ -21,6 +21,7 @@ class Permissions {
             'servidores_publicos' => '*',
             'viagens'     => '*',
             'enfermeiras' => ['index', 'create', 'store', 'edit', 'update', 'view', 'delete'],
+            'anexos'      => '*',
             'logs'        => '*',
             'pdf'         => '*',
             'api'         => '*',
@@ -50,7 +51,8 @@ class Permissions {
             'servidores_publicos' => ['index', 'view', 'create', 'store', 'edit', 'update'],
             'viagens'    => ['index', 'edit', 'update', 'view'],
             'enfermeiras'=> ['index', 'view'],
-            'pdf'        => ['viagem', 'protocolo'],
+            'anexos'     => ['index', 'pessoa', 'solicitacao', 'solicitacao_avulsa', 'solicitacao_avulsa_store', 'salvar', 'salvar_rascunho'],
+            'pdf'        => ['viagem', 'protocolo', 'solicitacao_diaria'],
             'api'        => '*',
         ],
         'gabinete' => [
@@ -177,6 +179,10 @@ class Permissions {
 
         if (in_array($perfil, ['admin', 'sec_ambulancia', 'sec_diaria', 'gabinete', 'sec_monitoramento'])) {
             $items[] = ['icon' => 'fas fa-user-nurse', 'label' => 'Enfermeiras', 'url' => 'enfermeiras'];
+        }
+
+        if (in_array($perfil, ['admin', 'sec_diaria'])) {
+            $items[] = ['icon' => 'fas fa-paperclip', 'label' => 'Anexos', 'url' => 'anexos'];
         }
 
         if ($perfil === 'admin') {
