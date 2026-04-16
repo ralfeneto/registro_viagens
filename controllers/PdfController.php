@@ -1,10 +1,135 @@
 <?php
+require_once __DIR__ . '/../helpers/Anexo2DadosPessoa.php';
 require_once __DIR__ . '/../models/Viagem.php';
 require_once __DIR__ . '/../models/ViagemPaciente.php';
 require_once __DIR__ . '/../models/ViagemServidor.php';
+require_once __DIR__ . '/../models/AnexoSolicitacao.php';
 require_once __DIR__ . '/../models/Enfermeira.php';
 
 class PdfController extends Controller {
+
+    /**
+     * Gera o PDF "ANEXO II - SOLICITAÇÃO DE DIÁRIA DE VIAGEM" a partir de um formulário.
+     * URL: /pdf/solicitacao_diaria (POST)
+     */
+    public function solicitacao_diaria() {
+        $this->validateCsrf();
+
+        $tipo = strtolower(trim((string) ($_POST['tipo'] ?? '')));
+        if (!in_array($tipo, ['motorista', 'enfermeira', 'servidor'], true)) {
+            $tipo = 'motorista';
+        }
+
+        $pessoaId = (int) ($_POST['pessoa_id'] ?? 0);
+        if ($pessoaId <= 0) {
+            $this->setFlash('danger', 'Pessoa inválida para gerar o PDF.');
+            $this->redirect('anexos');
+        }
+
+        $viagemId = (int) ($_POST['viagem_id'] ?? 0);
+        $avulsaId = (int) ($_POST['avulsa_id'] ?? 0);
+        $anexoSolicitacaoId = (int) ($_POST['anexo_solicitacao_id'] ?? 0);
+        $viagem = null;
+        if ($viagemId > 0) {
+            if (!$this->usuarioPodeAcessarPdfDaViagem($viagemId)) {
+                $this->setFlash('danger', 'Sem permissão para gerar o PDF desta viagem.');
+                $this->redirect('anexos');
+            }
+            $model = new Viagem();
+            $viagem = $model->findComplete($viagemId);
+            if (!$viagem) {
+                $this->setFlash('danger', 'Viagem não encontrada.');
+                $this->redirect('anexos');
+            }
+        }
+
+        $dados = [
+            'anexo_protocolo' => trim((string) ($_POST['anexo_protocolo'] ?? '')),
+            'exercicio' => trim((string) ($_POST['exercicio'] ?? date('Y'))),
+            'data_solicitacao' => trim((string) ($_POST['data_solicitacao'] ?? '')),
+            'solicitante' => trim((string) ($_POST['solicitante'] ?? '')),
+            'funcao_cargo' => trim((string) ($_POST['funcao_cargo'] ?? '')),
+            'periodo' => trim((string) ($_POST['periodo'] ?? '')),
+            'inicio' => trim((string) ($_POST['inicio'] ?? '')),
+            'termino' => trim((string) ($_POST['termino'] ?? '')),
+            'localidades' => trim((string) ($_POST['localidades'] ?? '')),
+            'cidades' => trim((string) ($_POST['cidades'] ?? '')),
+            'estados' => trim((string) ($_POST['estados'] ?? '')),
+            'objetivo' => trim((string) ($_POST['objetivo'] ?? '')),
+            'despesa_diaria_solicitada' => trim((string) ($_POST['despesa_diaria_solicitada'] ?? '')),
+            'despesa_alimentacao_solicitada' => trim((string) ($_POST['despesa_alimentacao_solicitada'] ?? '')),
+            'despesa_transporte_urbano_solicitada' => trim((string) ($_POST['despesa_transporte_urbano_solicitada'] ?? '')),
+            'despesa_passagem_solicitada' => trim((string) ($_POST['despesa_passagem_solicitada'] ?? '')),
+            'despesa_total_solicitada' => trim((string) ($_POST['despesa_total_solicitada'] ?? '')),
+        ];
+
+        if ($anexoSolicitacaoId > 0) {
+            $anexoSolicModel = new AnexoSolicitacao();
+            $anexoSolic = $anexoSolicModel->findByIdScoped($anexoSolicitacaoId, $tipo, $pessoaId);
+            if ($anexoSolic) {
+                $dados['anexo_protocolo'] = (string) ($anexoSolic['protocolo'] ?? $dados['anexo_protocolo']);
+            }
+        }
+
+        $sessKey = $tipo . ':' . $pessoaId . ':' . $viagemId . ':' . $avulsaId;
+        $saved = $_SESSION['anexo2_rascunho'][$sessKey] ?? null;
+        if (is_array($saved)) {
+            $camposSessao = [
+                'exercicio', 'data_solicitacao', 'solicitante', 'funcao_cargo', 'periodo',
+                'inicio', 'termino', 'localidades', 'cidades', 'estados', 'objetivo',
+                'despesa_diaria_solicitada', 'despesa_alimentacao_solicitada',
+                'despesa_transporte_urbano_solicitada', 'despesa_passagem_solicitada',
+                'despesa_total_solicitada',
+            ];
+            foreach ($camposSessao as $campo) {
+                if (array_key_exists($campo, $saved)) {
+                    $dados[$campo] = $saved[$campo];
+                }
+            }
+        }
+
+        $canonCargo = Anexo2DadosPessoa::funcaoCargoLinha($tipo, $pessoaId);
+        if ($canonCargo !== '') {
+            $dados['funcao_cargo'] = $canonCargo;
+        }
+
+        $nomeSolic = trim((string) Auth::nome());
+        if ($nomeSolic === '' && Auth::check()) {
+            $nomeSolic = trim((string) (Auth::user()['login'] ?? ''));
+        }
+        if ($nomeSolic !== '') {
+            $dados['solicitante'] = $nomeSolic;
+        }
+
+        if ($dados['data_solicitacao'] === '') {
+            $dados['data_solicitacao'] = date('d/m/Y');
+        }
+
+        $html = $this->gerarHtmlSolicitacaoDiaria($viagem, $tipo, $dados);
+
+        $autoload = BASE_PATH . '/vendor/autoload.php';
+        $baseNome = trim((string) ($dados['anexo_protocolo'] ?? ''));
+        if ($baseNome === '') {
+            $baseNome = $viagem['protocolo'] ?? ('SOLICITACAO-AVULSA-' . $pessoaId);
+        }
+        $filename = $baseNome . '-solicitacao-diaria.pdf';
+        $acao = strtolower(trim((string) ($_POST['acao'] ?? 'visualizar')));
+        $download = ($acao === 'baixar');
+        if (file_exists($autoload)) {
+            require_once $autoload;
+            $options = new \Dompdf\Options();
+            $options->set('isRemoteEnabled', true);
+            $options->set('defaultFont', 'DejaVu Sans');
+            $dompdf = new \Dompdf\Dompdf($options);
+            $dompdf->loadHtml($html);
+            $dompdf->setPaper('A4', 'portrait');
+            $dompdf->render();
+            $dompdf->stream($filename, ['Attachment' => $download]);
+        } else {
+            echo $html;
+            echo '<script>window.print();</script>';
+        }
+    }
 
     /**
      * Abre PDF pela URL com protocolo na aba (ex: .../pdf/protocolo/VG-20260310-0001)
@@ -96,13 +221,6 @@ class PdfController extends Controller {
                 $this->redirect('viagens/view/' . $viagemId);
             }
             $enfermeiraRow = $listaEnf[0];
-        }
-        if ($papel === 'motorista' && ($viagem['veiculo_tipo'] ?? '') === 'ambulancia') {
-            $enfModel = new Enfermeira();
-            $listaEnf = $enfModel->findByViagem($viagemId);
-            if (!empty($listaEnf)) {
-                $enfermeiraRow = $listaEnf[0];
-            }
         }
 
         if ($papel === 'servidor') {
@@ -232,20 +350,17 @@ class PdfController extends Controller {
             // No PDF do servidor, dados detalhados do servidor ficam na tabela inferior
             // para evitar repetição e manter o layout alinhado com pacientes/servidores.
         } elseif ($papel === 'enfermeira' && $enfermeiraRow) {
-            $dadosViagemExtra .= '<tr><th>Motorista</th><td>' . htmlspecialchars($viagem['motorista_nome'] ?? '') . '</td></tr>';
             $dadosViagemExtra .= '<tr><th>Enfermeira</th><td>' . htmlspecialchars($enfermeiraRow['nome'] ?? '') . '</td></tr>';
         } else {
             $dadosViagemExtra .= '<tr><th>Motorista</th><td>' . htmlspecialchars($viagem['motorista_nome'] ?? '') . '</td></tr>';
-            if ($papel === 'motorista' && $enfermeiraRow) {
-                $dadosViagemExtra .= '<tr><th>Enfermeira</th><td>' . htmlspecialchars($enfermeiraRow['nome'] ?? '') . '</td></tr>';
-            }
         }
 
         $servidorNome = trim((string) ($servidorRow['servidor_nome'] ?? ''));
         if ($papel === 'servidor') {
             $legendaPrimeiraAssinatura = $servidorNome !== '' ? 'Servidor Público - ' . $servidorNome : 'Servidor Público';
         } elseif ($papel === 'enfermeira') {
-            $legendaPrimeiraAssinatura = 'Servidor';
+            $nomeEnf = trim((string) ($enfermeiraRow['nome'] ?? ''));
+            $legendaPrimeiraAssinatura = $nomeEnf !== '' ? $nomeEnf : '—';
         } else {
             $legendaPrimeiraAssinatura = 'Condutor do Veículo';
         }
@@ -542,6 +657,223 @@ class PdfController extends Controller {
             $html .= '<div class="pdf-footer"><div>' . htmlspecialchars("Rua Guido Sarti, n° 88 - CEP 18325-009 - Barra do Chapéu - SP") . '</div><div>' . htmlspecialchars("Fone (15) 3510 - 0134 - www.barradochapeu.sp.gov.br") . '</div></div>';
         }
         $html .= '</body></html>';
+        return $html;
+    }
+
+    private function gerarHtmlSolicitacaoDiaria($viagem, $tipo, array $dados) {
+        $texto = static function ($v) {
+            return trim((string) $v);
+        };
+
+        // Heurística simples para manter 1 página sem sair do padrão do formulário:
+        // ajusta tamanho de fonte e alturas das linhas conforme "densidade" do conteúdo.
+        $densidade = 0;
+        $densidade += mb_strlen($texto($dados['anexo_protocolo'] ?? ''));
+        $densidade += mb_strlen($texto($dados['funcao_cargo'] ?? ''));
+        $densidade += mb_strlen($texto($dados['periodo'] ?? ''));
+        $densidade += mb_strlen($texto($dados['localidades'] ?? ''));
+        $densidade += mb_strlen($texto($dados['cidades'] ?? ''));
+        $densidade += mb_strlen($texto($dados['estados'] ?? ''));
+        $densidade += mb_strlen($texto($dados['objetivo'] ?? ''));
+
+        $fontPt = 8.0;
+        $objLineMm = 4.2;
+        $uLineMm = 8.0;
+        if ($densidade > 420) {
+            // Conteúdo grande: compacta.
+            $fontPt = 7.0;
+            $objLineMm = 3.7;
+            $uLineMm = 6.0;
+        } elseif ($densidade < 180) {
+            // Conteúdo pequeno: expande um pouco para ocupar melhor a folha.
+            $fontPt = 8.5;
+            $objLineMm = 4.6;
+            $uLineMm = 10.0;
+        }
+
+        $sanitizeMoney = function($v) {
+            $v = trim((string) $v);
+            if ($v === '') return 0.0;
+            $v = str_replace(['R$', ' '], '', $v);
+            $v = str_replace('.', '', $v);
+            $v = str_replace(',', '.', $v);
+            return is_numeric($v) ? (float) $v : 0.0;
+        };
+
+        $fmtMoney = function($v) {
+            return number_format((float) $v, 2, ',', '.');
+        };
+
+        $diaria = $sanitizeMoney($dados['despesa_diaria_solicitada'] ?? '');
+        $alimentacao = $sanitizeMoney($dados['despesa_alimentacao_solicitada'] ?? '');
+        $transporte = $sanitizeMoney($dados['despesa_transporte_urbano_solicitada'] ?? '');
+        $passagem = $sanitizeMoney($dados['despesa_passagem_solicitada'] ?? '');
+        $total = $diaria + $alimentacao + $transporte + $passagem;
+
+        $objTexto = trim((string) ($dados['objetivo'] ?? ''));
+        $objLinhas = preg_split("/\r\n|\n|\r/", $objTexto);
+        if (!is_array($objLinhas)) {
+            $objLinhas = [];
+        }
+        $objLinhas = array_values(array_filter(array_map('trim', $objLinhas), function($l) { return $l !== ''; }));
+        while (count($objLinhas) < 4) {
+            $objLinhas[] = '';
+        }
+        $objLinhas = array_slice($objLinhas, 0, 4);
+
+        $html = '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Anexo II - Solicitação de Diária</title>
+<style>
+    @page { margin: 7mm 7mm 7mm 7mm; }
+    body { font-family: DejaVu Sans, Arial, sans-serif; font-size: ' . htmlspecialchars((string) $fontPt) . 'pt; color: #000; margin: 0; }
+    .doc { border: 1px solid #000; }
+    table { width: 100%; border-collapse: collapse; page-break-inside: avoid; }
+    tr { page-break-inside: avoid; }
+    td, th { border: 1px solid #000; padding: 2px 4px; vertical-align: top; }
+    .lbl { font-weight: bold; }
+    .center { text-align: center; }
+    .right { text-align: right; }
+    .titre { font-weight: bold; text-align: center; font-size: 9.5pt; padding: 3px; }
+    .hdr-box { width: 14mm; height: 14mm; border-right: 1px solid #000; }
+    .hdr-txt { padding: 4px; font-weight: bold; font-size: 8pt; }
+
+    /* Ajustes de altura para ocupar o rodapé sem mudar o padrão do formulário */
+    .obj-line { border-bottom: 1px solid #000; min-height: ' . htmlspecialchars((string) $objLineMm) . 'mm; padding: 1px 0; margin: 0; }
+    /* Dompdf trabalha melhor com medidas físicas em formulários */
+    .uline { border-bottom: 1px solid #000; min-height: ' . htmlspecialchars((string) $uLineMm) . 'mm; }
+
+    .desp-head { font-weight: bold; text-align: center; }
+</style></head><body>';
+
+        $html .= '<div class="doc">';
+
+        $html .= '<table><tr><td class="titre" colspan="2">ANEXO II SOLICITAÇÃO DE DIÁRIA DE VIAGEM</td></tr></table>';
+        $html .= '<table><tr><td class="hdr-box"></td><td class="hdr-txt">FORMULARIO PARA SOLICITAÇÃO DE DIARIA DE VIAGEM.</td></tr></table>';
+        if (!empty($dados['anexo_protocolo'])) {
+            $html .= '<table><tr><td class="lbl" style="width:24%;">PROTOCOLO ANEXO II:</td><td>' . htmlspecialchars($dados['anexo_protocolo']) . '</td></tr></table>';
+        }
+
+        $html .= '<table>
+            <tr>
+                <td class="lbl" style="width:16%;">EXERCÍCIO:</td>
+                <td style="width:29%;">' . htmlspecialchars($dados['exercicio'] ?? '') . '</td>
+                <td class="lbl" style="width:30%;">DATA DA SOLICITACAO:</td>
+                <td style="width:25%;">' . htmlspecialchars($dados['data_solicitacao'] ?? '') . '</td>
+            </tr>
+            <tr>
+                <td class="lbl">SOLICITANTE:</td>
+                <td colspan="3">' . htmlspecialchars($dados['solicitante'] ?? '') . '</td>
+            </tr>
+            <tr>
+                <td class="lbl">FUNÇÃO/ CARGO:</td>
+                <td colspan="3">' . htmlspecialchars($dados['funcao_cargo'] ?? '') . '</td>
+            </tr>
+            <tr>
+                <td class="lbl" colspan="4">PERIODO:</td>
+            </tr>
+            <tr>
+                <td colspan="4">' . htmlspecialchars($dados['periodo'] ?? '') . '</td>
+            </tr>
+            <tr>
+                <td class="lbl">INÍCIO:</td>
+                <td>' . htmlspecialchars($dados['inicio'] ?? '') . '</td>
+                <td class="lbl">TÉRMINO:</td>
+                <td>' . htmlspecialchars($dados['termino'] ?? '') . '</td>
+            </tr>
+            <tr>
+                <td class="lbl">LOCALIDADE(S)</td>
+                <td class="lbl">CIDADE(S):</td>
+                <td class="lbl" colspan="2">ESTADO(S):</td>
+            </tr>
+            <tr>
+                <td>' . htmlspecialchars($dados['localidades'] ?? '') . '</td>
+                <td>' . htmlspecialchars($dados['cidades'] ?? '') . '</td>
+                <td colspan="2">' . htmlspecialchars($dados['estados'] ?? '') . '</td>
+            </tr>';
+
+        if (is_array($viagem) && isset($viagem['qtd_diarias']) && (float) $viagem['qtd_diarias'] > 0) {
+            $qtdD = (float) $viagem['qtd_diarias'];
+            $html .= '<tr>
+                <td class="lbl">QTD. DIARIAS:</td>
+                <td colspan="3">' . $fmtMoney($qtdD) . '</td>
+            </tr>';
+        }
+
+        $html .= '<tr>
+                <td class="lbl" colspan="4">OBJETIVO:</td>
+            </tr>
+            <tr>
+                <td colspan="4">';
+
+        foreach ($objLinhas as $linha) {
+            $html .= '<div class="obj-line">' . htmlspecialchars($linha) . '</div>';
+        }
+
+        $html .= '</td></tr></table>';
+
+        $rotuloDiaria = 'Diária';
+        if (is_array($viagem) && isset($viagem['qtd_diarias']) && (float) $viagem['qtd_diarias'] > 0) {
+            $rotuloDiaria = 'Diária (Qtd. ' . $fmtMoney((float) $viagem['qtd_diarias']) . ' conforme folha de viagem)';
+        }
+
+        $html .= '<table>
+            <tr><td class="desp-head" colspan="3">DESPESAS</td></tr>
+            <tr>
+                <th class="lbl" style="width:52%;">TIPO DE DESPESA</th>
+                <th class="lbl center" style="width:24%;">Valor Solicitado</th>
+                <th class="lbl center" style="width:24%;">Valor Aprovado</th>
+            </tr>
+            <tr>
+                <td>' . htmlspecialchars($rotuloDiaria) . '</td>
+                <td class="right">' . $fmtMoney($diaria) . '</td>
+                <td></td>
+            </tr>
+            <tr>
+                <td>Alimentação</td>
+                <td class="right">' . $fmtMoney($alimentacao) . '</td>
+                <td></td>
+            </tr>
+            <tr>
+                <td>Transporte Urbano</td>
+                <td class="right">' . $fmtMoney($transporte) . '</td>
+                <td></td>
+            </tr>
+            <tr>
+                <td>Passagem</td>
+                <td class="right">' . $fmtMoney($passagem) . '</td>
+                <td></td>
+            </tr>
+            <tr>
+                <td class="lbl">Total</td>
+                <td class="right lbl">' . $fmtMoney($total) . '</td>
+                <td></td>
+            </tr>
+        </table>';
+
+        $html .= '<table>
+            <tr><td class="lbl" colspan="2">APROVAÇÃO:</td></tr>
+            <tr>
+                <td class="lbl" style="width:22%;">DATA:</td>
+                <td><div class="uline"></div></td>
+            </tr>
+            <tr>
+                <td class="lbl">CARIMBO/ASSINATURA:</td>
+                <td><div class="uline"></div></td>
+            </tr>
+        </table>';
+
+        $html .= '<table>
+            <tr><td class="lbl" colspan="2">VISTO DEP. ____________</td></tr>
+            <tr>
+                <td class="lbl" style="width:22%;">DATA:</td>
+                <td><div class="uline"></div></td>
+            </tr>
+            <tr>
+                <td class="lbl">CARIMBO/ASSINATURA:</td>
+                <td><div class="uline"></div></td>
+            </tr>
+        </table>';
+
+        $html .= '</div></body></html>';
         return $html;
     }
 }
